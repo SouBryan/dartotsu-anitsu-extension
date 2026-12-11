@@ -77,6 +77,12 @@ class SharedPreferences {
 }
 
 let handler = () => ({ statusCode: 599, body: "" });
+let webviewEvalImpl = async () => "";
+let webviewEvalCalls = 0;
+async function evaluateJavascriptViaWebview(url, headers, scripts) {
+  webviewEvalCalls++;
+  return webviewEvalImpl(url, headers, scripts);
+}
 const calls = [];
 class Client {
   async get(url, headers) {
@@ -92,19 +98,22 @@ const quiet = { log() {}, warn() {}, error() {} };
 
 const code = `"use strict";\n${SOURCE}\nreturn {
   DefaultExtension, b64urlEncode, b64urlDecode, sessionOf, cookieFromSession,
-  cookieHeader, sessionCookie, cleanPath, episodeNumber,
+  cookieHeader, sessionCookie, cleanPath, episodeNumber, coreKey, qualityScore,
 };`;
 
 function load() {
   calls.length = 0;
   store.clear();
+  webviewEvalImpl = async () => "";
+  webviewEvalCalls = 0;
   return new Function(
     "MProvider",
     "Client",
     "SharedPreferences",
     "console",
+    "evaluateJavascriptViaWebview",
     code,
-  )(MProvider, Client, SharedPreferences, quiet);
+  )(MProvider, Client, SharedPreferences, quiet, evaluateJavascriptViaWebview);
 }
 
 // --- utilitários de teste ---------------------------------------------------
@@ -239,6 +248,35 @@ async function main() {
     store.clear();
     const api = load();
     assert.strictEqual(await api.sessionCookie(), "");
+  });
+
+  await test("sem Cookie salvo, colhe a sessão do WebView do app (login pelo globo)", async () => {
+    const api = load();
+    const planted = api.cookieFromSession(session());
+    webviewEvalImpl = async (url, headers, scripts) => {
+      assert.strictEqual(url, "https://nuvem.twicestans.moe");
+      assert.ok(scripts[0].includes("document.cookie"));
+      return planted + "; ts_theme=light; outra=1";
+    };
+    const header = await api.sessionCookie();
+    assert.strictEqual(header, planted, "só os pares sb-auth, sem o resto do document.cookie");
+    assert.strictEqual(store.get("s:cookie_live"), planted, "persistido p/ renovar depois");
+    assert.strictEqual(webviewEvalCalls, 1);
+  });
+
+  await test("WebView sem sessão: colheita vazia e nada explode", async () => {
+    const api = load();
+    webviewEvalImpl = async () => "ts_theme=light";
+    assert.strictEqual(await api.sessionCookie(), "");
+  });
+
+  await test("com Cookie salvo válido, WebView nem é consultado", async () => {
+    const { api } = seedCookie();
+    webviewEvalImpl = async () => {
+      throw new Error("não deveria chamar");
+    };
+    await api.sessionCookie();
+    assert.strictEqual(webviewEvalCalls, 0);
   });
 
   console.log("\nnavegação");
@@ -436,6 +474,148 @@ async function main() {
     ]);
   });
 
+  await test("retry em 429 respeita Retry-After e conclui", async () => {
+    const { api } = seedApi();
+    let n = 0;
+    handler = () => {
+      n++;
+      if (n < 3) return { statusCode: 429, body: "{}", headers: { "retry-after": "1" } };
+      return { statusCode: 200, body: JSON.stringify({ query: "x", results: [] }) };
+    };
+    const r = await new api.DefaultExtension().search("x", 1, []);
+    assert.deepStrictEqual(r.list, []);
+    assert.strictEqual(n, 3, "2 retries depois do 429");
+  });
+
+  await test("arquivos diretos + subpastas entram juntos", async () => {
+    const { api } = seedApi();
+    const dir = (name) => ({ name, is_directory: true, size: 1, modified: null, extension: null });
+    const vid = (name) => ({ name, is_directory: false, size: 1, modified: null, extension: ".mkv" });
+    handler = route({
+      "GET /files?path=Animes/Letra X/Filme E Serie": json(200, {
+        path: "Animes/Letra X/Filme E Serie",
+        parent: "",
+        files: [vid("Filme.mkv"), dir("Temporada 1")],
+      }),
+      "GET /files?path=Animes/Letra X/Filme E Serie/Temporada 1": json(200, {
+        path: "Animes/Letra X/Filme E Serie/Temporada 1",
+        parent: "",
+        files: [vid("Ep 01.mkv"), vid("Ep 02.mkv")],
+      }),
+    });
+    const d = await new api.DefaultExtension().getDetail("Animes/Letra X/Filme E Serie");
+    assert.deepStrictEqual(d.chapters.map((c) => c.name), [
+      "Filme",
+      "Temporada 1 - Ep 01",
+      "Temporada 1 - Ep 02",
+    ]);
+  });
+
+  await test("só existe 480p: a versão ruim é a que fica", async () => {
+    const { api } = seedApi();
+    handler = route({
+      "GET /files?path=Animes/Letra X/Antigo": json(200, {
+        path: "Animes/Letra X/Antigo",
+        parent: "",
+        files: [{ name: "Show [DTV 480p]", is_directory: true, size: 1, modified: null, extension: null }],
+      }),
+      "GET /files?path=Animes/Letra X/Antigo/Show [DTV 480p]": json(200, {
+        path: "Animes/Letra X/Antigo/Show [DTV 480p]",
+        parent: "",
+        files: [{ name: "Ep 01.avi", is_directory: false, size: 1, modified: null, extension: ".avi" }],
+      }),
+    });
+    const d = await new api.DefaultExtension().getDetail("Animes/Letra X/Antigo");
+    assert.strictEqual(d.chapters.length, 1);
+    assert.ok(d.chapters[0].url.endsWith(".avi"));
+  });
+
+  await test("múltiplos 1080p: BD vence WEB; faixas sobrepostas: 480p cai", async () => {
+    const { api } = seedApi();
+    assert.ok(api.qualityScore("x [BD 1080p]") > api.qualityScore("x [WEB 1080p]"));
+    assert.strictEqual(api.coreKey("Show (1080p)"), api.coreKey("Show [BD 1080p] DUAL"));
+    assert.notStrictEqual(
+      api.coreKey("Naruto [Especiais & OVAs]"),
+      api.coreKey("Naruto [FILMES] [DUAL]"),
+      "conteúdo entre colchetes não é versão",
+    );
+    assert.notStrictEqual(
+      api.coreKey("Naruto [FILMES] [DUAL]"),
+      api.coreKey("Naruto [FILMES] [ 1 & 2 Shakaw]"),
+    );
+    const dir = (name) => ({ name, is_directory: true, size: 1, modified: null, extension: null });
+    const eps = (a, b) => {
+      const out = [];
+      for (let i = a; i <= b; i++) out.push({ name: "Ep " + i + ".mkv", is_directory: false, size: 1, modified: null, extension: ".mkv" });
+      return out;
+    };
+    const L = (p, files) => json(200, { path: p, parent: "", files });
+    handler = route({
+      "GET /files?path=Animes/Letra X/Show": L("Animes/Letra X/Show", [
+        dir("Show 001-093 [DTV 480p]"),
+        dir("Show 001-220 [WEB 1080p]"),
+        dir("Show 001-220 [BD 1080p]"),
+      ]),
+      "GET /files?path=Animes/Letra X/Show/Show 001-093 [DTV 480p]":
+        L("Animes/Letra X/Show/Show 001-093 [DTV 480p]", eps(1, 5)),
+      "GET /files?path=Animes/Letra X/Show/Show 001-220 [WEB 1080p]":
+        L("Animes/Letra X/Show/Show 001-220 [WEB 1080p]", eps(1, 8)),
+      "GET /files?path=Animes/Letra X/Show/Show 001-220 [BD 1080p]":
+        L("Animes/Letra X/Show/Show 001-220 [BD 1080p]", eps(1, 8)),
+    });
+    const d = await new api.DefaultExtension().getDetail("Animes/Letra X/Show");
+    assert.strictEqual(d.chapters.length, 8);
+    assert.ok(d.chapters.every((c) => c.name.includes("[BD 1080p]")));
+  });
+
+  await test("versões irmãs com nome quase igual (√A x vA): fica a BD", async () => {
+    const { api } = seedApi();
+    const dir = (name) => ({ name, is_directory: true, size: 1, modified: null, extension: null });
+    const eps = (a, b) => {
+      const out = [];
+      for (let i = a; i <= b; i++) out.push({ name: "Ep " + i + ".mkv", is_directory: false, size: 1, modified: null, extension: ".mkv" });
+      return out;
+    };
+    const L = (p, files) => json(200, { path: p, parent: "", files });
+    handler = route({
+      "GET /files?path=Animes/Letra T/Tokyo Ghoul": L("Animes/Letra T/Tokyo Ghoul", [dir("Season 2")]),
+      "GET /files?path=Animes/Letra T/Tokyo Ghoul/Season 2": L("Animes/Letra T/Tokyo Ghoul/Season 2", [
+        dir("Tokyo Ghoul √A [BD 1080p]"),
+        dir("Tokyo Ghoul vA [HDTV][720p]"),
+      ]),
+      "GET /files?path=Animes/Letra T/Tokyo Ghoul/Season 2/Tokyo Ghoul √A [BD 1080p]":
+        L("Animes/Letra T/Tokyo Ghoul/Season 2/Tokyo Ghoul √A [BD 1080p]", eps(1, 5)),
+      "GET /files?path=Animes/Letra T/Tokyo Ghoul/Season 2/Tokyo Ghoul vA [HDTV][720p]":
+        L("Animes/Letra T/Tokyo Ghoul/Season 2/Tokyo Ghoul vA [HDTV][720p]", eps(1, 5)),
+    });
+    const d = await new api.DefaultExtension().getDetail("Animes/Letra T/Tokyo Ghoul");
+    assert.strictEqual(d.chapters.length, 5);
+    assert.ok(d.chapters.every((c) => c.name.includes("BD 1080p")));
+  });
+
+  await test("temporadas com numeração reiniciando não são cortadas", async () => {
+    const { api } = seedApi();
+    const dir = (name) => ({ name, is_directory: true, size: 1, modified: null, extension: null });
+    const eps = (a, b) => {
+      const out = [];
+      for (let i = a; i <= b; i++) out.push({ name: "Ep " + i + ".mkv", is_directory: false, size: 1, modified: null, extension: ".mkv" });
+      return out;
+    };
+    const L = (p, files) => json(200, { path: p, parent: "", files });
+    handler = route({
+      "GET /files?path=Animes/Letra X/Seriado": L("Animes/Letra X/Seriado", [
+        dir("Temporada 1 [BD 1080p]"),
+        dir("Temporada 2 [BD 1080p]"),
+      ]),
+      "GET /files?path=Animes/Letra X/Seriado/Temporada 1 [BD 1080p]":
+        L("Animes/Letra X/Seriado/Temporada 1 [BD 1080p]", eps(1, 5)),
+      "GET /files?path=Animes/Letra X/Seriado/Temporada 2 [BD 1080p]":
+        L("Animes/Letra X/Seriado/Temporada 2 [BD 1080p]", eps(1, 5)),
+    });
+    const d = await new api.DefaultExtension().getDetail("Animes/Letra X/Seriado");
+    assert.strictEqual(d.chapters.length, 10);
+  });
+
   console.log("\nvídeo");
   await test("getVideoList devolve stream com Cookie e originalUrl", async () => {
     const { api, cookie } = seedCookie();
@@ -521,6 +701,11 @@ async function main() {
     const api = load();
     assert.strictEqual(api.episodeNumber("Episódio 07 [1080p]"), 7);
     assert.strictEqual(api.episodeNumber("[Grupo] Show - 05v2 [720p].mkv"), 5);
+    assert.strictEqual(api.episodeNumber("[Kouyou&Owari] Tokyo Ghoul vA - 01 [H264 AAC 720p][46609497].mkv"), 1);
+    assert.strictEqual(api.episodeNumber("[okaeri_&_kawada]_hunter_x_hunter_01_(640x480_XviD).[3F17BE44].avi"), 1);
+    assert.strictEqual(api.episodeNumber("[Naruto][001] - RMZ by Weguer.mkv"), 1);
+    assert.strictEqual(api.episodeNumber("Naruto.E001.Naruto.Uzumaki.1080p.x264.mkv"), 1);
+    assert.strictEqual(api.episodeNumber("Show S02E05 [1080p].mkv"), 5);
     assert.strictEqual(api.episodeNumber("Ep 12"), 12);
     assert.strictEqual(api.episodeNumber("Temporada 2 - 05"), 5);
     assert.strictEqual(api.episodeNumber("sem número"), Number.MAX_SAFE_INTEGER);

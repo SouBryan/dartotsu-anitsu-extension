@@ -1,4 +1,4 @@
-﻿// Teste real contra a nuvem do Anitsu, com o SEU Cookie. Verifica de ponta a
+// Teste real contra a nuvem do Anitsu, com o SEU Cookie. Verifica de ponta a
 // ponta o que os testes offline só conseguem simular: busca, detalhe, lista de
 // episódios e o stream com o Cookie.
 //
@@ -71,6 +71,7 @@ class Client {
   }
 }
 
+async function evaluateJavascriptViaWebview() { return ""; }
 const code = `"use strict";\n${SOURCE}\nreturn {
   DefaultExtension, sessionCookie, sessionOf, b64urlDecode,
 };`;
@@ -79,8 +80,9 @@ const api = new Function(
   "Client",
   "SharedPreferences",
   "console",
+  "evaluateJavascriptViaWebview",
   code,
-)(MProvider, Client, SharedPreferences, console);
+)(MProvider, Client, SharedPreferences, console, evaluateJavascriptViaWebview);
 const source = new api.DefaultExtension();
 
 // --- execução ----------------------------------------------------------------
