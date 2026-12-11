@@ -30,6 +30,14 @@ no navegador logado, F12 › Application › Cookies › `twicestans.moe`, copie
 `sb-auth-auth-token.0` (e `.1`, se existir) como `nome=valor; nome=valor` e cole em
 **Extensões › Twice Stans › Cookie**.
 
+## E o Dantotsu (original)?
+
+O Dantotsu original (Kotlin) **não** roda Mangayomi JS — só extensões APK do Aniyomi.
+Para ele (e Aniyomi/Mihon em geral) esta mesma fonte existe em Kotlin na pasta
+[aniyomi/](aniyomi/): baixe o APK da [release mais recente](https://github.com/SouBryan/dartotsu-anitsu-extension/releases),
+instale no aparelho e ative **Twice Stans** nas extensões do app. O login é o mesmo Cookie
+(colar nas configurações da fonte); no Dartotsu o APK também funciona pelo backend Aniyomi.
+
 ## Limites
 
 - Sem capas: a API não expõe imagem de pasta/arquivo.
