@@ -31,8 +31,9 @@ const VIDEO_EXT = [
 ];
 
 const MSG_COOKIE =
-  "Twice Stans: sessão ausente ou expirada. Abra a fonte (ícone de globo), entre com o Discord " +
-  "e volte — ou cole o Cookie em Configurações › Extensões › Twice Stans › Cookie.";
+  "Twice Stans: sessão ausente ou expirada. Na home de Extensões, toque no ícone da fonte e " +
+  "no globo no topo da tela dela para entrar com o Discord no WebView — ou cole o Cookie em " +
+  "Configurações › Extensões › Twice Stans › Cookie.";
 
 // ---------------------------------------------------------------------------
 // base64url — o QuickJS do app não tem btoa/atob, e a sessão do Supabase é
@@ -584,8 +585,8 @@ class DefaultExtension extends MProvider {
         editTextPreference: {
           title: "Cookie da sessão",
           summary:
-            "Opcional se você entrar pelo ícone de globo (WebView). Manual: no site, logado, " +
-            "F12 › Application › Cookies › twicestans.moe e copie sb-auth-auth-token.0 (e .1) como nome=valor; nome=valor",
+            "Opcional se você entrar pelo globo da tela da fonte (home de Extensões > ícone Twice Stans). " +
+            "Manual: no site, logado, F12 › Application › Cookies › twicestans.moe e copie sb-auth-auth-token.0 (e .1) como nome=valor; nome=valor",
           value: "",
           dialogMessage:
             "Cole o Cookie de twicestans.moe (sb-auth-auth-token.0=...; sb-auth-auth-token.1=...). " +

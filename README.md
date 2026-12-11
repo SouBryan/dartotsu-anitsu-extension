@@ -20,9 +20,12 @@ Não é APK: o Dartotsu baixa o `.js` da URL abaixo e executa no próprio app.
 
 A API exige sessão logada. Jeito simples, sem colar nada:
 
-1. **Extensões › Twice Stans** (abrir a fonte) › ícone de **globo** ("abrir no WebView")
-2. No WebView do app, navegue até `twicestans.moe` e entre com o Discord
-3. Volte e use a fonte — a extensão lê o Cookie desse WebView e passa a renovar
+1. Na **home do serviço Extensões**, toque no ícone **Twice Stans** (a faixa de fontes
+   instaladas) — abre a tela da fonte. **Não** é a tela de configurações (engrenagem) nem o
+   globo do topo da lista de extensões (aquele é filtro de idioma).
+2. Nessa tela da fonte, toque no **globo no canto superior direito** ("abrir no WebView")
+3. No WebView do app, navegue até `twicestans.moe` e entre com o Discord
+4. Volte e use a fonte — a extensão lê o Cookie desse WebView e passa a renovar
    a sessão sozinha (`refresh_token`), como o AniGUI faz no PC.
 
 Alternativa (vale por mais tempo, sem depender do WebView): cole o Cookie manualmente —

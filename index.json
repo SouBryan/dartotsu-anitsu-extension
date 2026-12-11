@@ -1,4 +1,4 @@
-﻿[
+[
   {
     "id": 20261012,
     "name": "Twice Stans",
@@ -6,7 +6,7 @@
     "lang": "pt-BR",
     "iconUrl": "https://nuvem.twicestans.moe/twice.png",
     "isNsfw": false,
-    "version": "0.3.0",
+    "version": "0.3.1",
     "itemType": 1,
     "sourceCodeUrl": "https://raw.githubusercontent.com/SouBryan/dartotsu-anitsu-extension/main/twicestans.js",
     "sourceCodeLanguage": 1
